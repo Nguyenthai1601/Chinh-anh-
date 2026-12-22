@@ -98,7 +98,7 @@ function build(scale){
   const w=Math.round(original.width*scale),h=Math.round(original.height*scale),c=canvas(w,h),x=c.getContext("2d");
   x.drawImage(original,0,0,w,h);
   spots.forEach(s=>heal(c,s));
-  const fw=faces.length?Math.abs(faces[0][454].x-faces[0][234].x)*w:w/3,f=Math.max(2,fw/40);
+  const mf=faces[faces.length>>1],fw=mf?Math.abs(mf[454].x-mf[234].x)*w:w/3,f=Math.max(2,fw/40);
   const part=k=>{const t=canvas(w,h);t.getContext("2d").drawImage(seg[k],0,0,w,h);return alpha(t)};
   const M={
     face:mask(w,h,f,a=>{a.poly(OVAL);a.x.globalCompositeOperation="destination-out";[...EYE,...BROW,LIP].forEach(a.poly);a.x.globalCompositeOperation="source-over"}),
@@ -219,11 +219,33 @@ const scale=()=>Math.min(1,1600/Math.max(original.width,original.height));
 function show(){const c=render(S);view.width=c.width;view.height=c.height;vx.drawImage(c,0,0)}
 function schedule(rebuild){if(!original)return;if(rebuild)S=build(scale());if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;show()})}
 
+// Quét cả ảnh rồi từng ô chồng nhau, để tìm được mặt nhỏ trong ảnh tập thể
+async function findFaces(c){
+  const W=c.width,H=c.height,L=Math.max(W,H),found=[];
+  const width=f=>Math.hypot((f[454].x-f[234].x)*W,(f[454].y-f[234].y)*H);
+  const starts=(len,size)=>{const a=[];for(let v=0;v<len-size;v+=size/2)a.push(v);a.push(Math.max(0,len-size));return a};
+  for(const k of [1,.6,.4,.25]){
+    const size=L*k,cw=Math.min(W,size),ch=Math.min(H,size);
+    for(const y of starts(H,ch))for(const x of starts(W,cw)){
+      const z=640/Math.max(cw,ch),t=canvas(Math.round(cw*z),Math.round(ch*z));
+      t.getContext("2d").drawImage(c,x,y,cw,ch,0,0,t.width,t.height);
+      for(const lm of finder.detect(t).faceLandmarks){
+        // bỏ mặt bị ô cắt ngang
+        if(lm.some(p=>p.x<0&&x>0||p.x>1&&x+cw<W-1||p.y<0&&y>0||p.y>1&&y+ch<H-1))continue;
+        const f=lm.map(p=>({x:(x+p.x*cw)/W,y:(y+p.y*ch)/H}));
+        if(!found.some(g=>Math.hypot((g[1].x-f[1].x)*W,(g[1].y-f[1].y)*H)<Math.max(width(f),width(g))*.5))found.push(f);
+      }
+    }
+    await new Promise(requestAnimationFrame);
+  }
+  return found.sort((a,b)=>width(b)-width(a));
+}
 async function load(file){
   original=await createImageBitmap(file,{imageOrientation:"from-image"});spots=[];history=[];job=null;
   const s=scale(),c=canvas(Math.round(original.width*s),Math.round(original.height*s));
   c.getContext("2d").drawImage(original,0,0,c.width,c.height);
-  faces=finder.detect(c).faceLandmarks;
+  $("status").textContent="Đang tìm khuôn mặt…";
+  faces=await findFaces(c);
   const r=segmenter.segment(c);
   for(const [k,n] of [["hair",1],["body",2],["skin",3]]){
     const m=r.confidenceMasks[n],a=m.getAsFloat32Array(),t=canvas(m.width,m.height),im=new ImageData(m.width,m.height);
@@ -290,7 +312,7 @@ try{
   const files=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
   step="model AI";
   const models="https://storage.googleapis.com/mediapipe-models/";
-  finder=await FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:models+"face_landmarker/face_landmarker/float16/1/face_landmarker.task"},numFaces:5,runningMode:"IMAGE"});
+  finder=await FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:models+"face_landmarker/face_landmarker/float16/1/face_landmarker.task"},numFaces:10,runningMode:"IMAGE"});
   segmenter=await ImageSegmenter.createFromOptions(files,{baseOptions:{modelAssetPath:models+"image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"},runningMode:"IMAGE",outputConfidenceMasks:true,outputCategoryMask:false});
   $("file").disabled=false;$("status").textContent="Chọn một ảnh chân dung";
 }catch(e){$("status").textContent=`Lỗi khi tải ${step}: ${e.message||e}`}
