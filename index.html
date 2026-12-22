@@ -31,6 +31,7 @@ button,select{width:100%;padding:8px;margin-top:8px;border:1px solid #8fc7b8;bor
 <textarea id="prompt" rows="4" readonly style="width:100%;margin-top:8px" placeholder="Câu lệnh sẽ hiện ở đây"></textarea>
 <label>Nhập ảnh Gemini trả về <input type="file" id="aiFile" accept="image/*"></label>
 <button id="undoAI">Hoàn tác AI</button></details>
+<button id="split">So sánh trước / sau</button>
 <button id="compare">Giữ để xem ảnh gốc</button>
 <button id="save">Tải ảnh độ phân giải gốc</button>
 </aside>
@@ -41,8 +42,8 @@ const GROUPS={
 "Độ nét":{sharp:"Tăng nét",deblur:"Giảm mờ nhoè"},
 "Da":{smooth:"Mịn da",texture:"Kết cấu da",even:"Làm đều da mặt",tone:"Đồng màu mặt và cơ thể",burn:"Phục hồi vùng cháy sáng",shine:"Xoá bóng dầu"},
 "Nếp nhăn, thâm":{forehead:"Nhăn trán",neck:"Nhăn cổ",smile:"Rãnh cười",crow:"Nhăn đuôi mắt",dark:"Thâm mắt"},
-"Khuôn mặt":{contour:"Nổi khối",eyes:"Sáng mắt",teeth:"Trắng răng",big:"Mắt to",slim:"Thon mặt",lip:"Tô son",gloss:"Bóng môi"},
-"Tóc":{silk:"Mượt tóc",thick:"Dày tóc",hairline:"Dày chân tóc trán"}};
+"Khuôn mặt":{bright:"Làm sáng mặt",contour:"Nổi khối",eyes:"Sáng mắt",teeth:"Trắng răng",big:"Mắt to",slim:"Thon mặt",lip:"Tô son",gloss:"Bóng môi"},
+"Tóc":{silk:"Mượt tóc",thick:"Dày tóc",hairline:"Dày chân tóc trán",black:"Làm đen tóc",lower:"Hạ đường chân tóc"}};
 for(const g in GROUPS)$("sliders").insertAdjacentHTML("beforeend",`<details open><summary>${g}</summary>${Object.entries(GROUPS[g]).map(([k,n])=>`<label>${n}<input type="range" class="fx" id="${k}" min="0" max="100" value="0"></label>`).join("")}</details>`);
 
 const OVAL=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
@@ -125,12 +126,13 @@ const FS=`#version 300 es
 precision highp float;in vec2 uv;out vec4 color;
 uniform sampler2D base,fine,mid,wide,m0,m1,m2,m3,over;
 uniform vec2 size;uniform vec3 skinC,bodyC,lipC;uniform vec3 eyesP[10];uniform vec4 jaw[20];uniform float jawR[20];
-uniform float smooth_,texture_,even_,tone,burn,shine,forehead,neck,smile,crow,dark,contour,eyes,teeth,big,slim,lip,gloss,silk,thick,sharp,deblur;
+uniform vec4 topP[5];uniform float bright,black,lower,smooth_,texture_,even_,tone,burn,shine,forehead,neck,smile,crow,dark,contour,eyes,teeth,big,slim,lip,gloss,silk,thick,sharp,deblur;
 float lum(vec3 c){return dot(c,vec3(1./3.));}
 void main(){
  vec2 px=uv*size,q=px;
  for(int i=0;i<10;i++){vec3 e=eyesP[i];if(e.z>0.){vec2 d=q-e.xy;float k=1.-dot(d,d)/(e.z*e.z);if(k>0.)q=e.xy+d*(1.-big*.22*k*k);}}
  for(int i=0;i<20;i++){if(jawR[i]>0.){vec2 d=q-jaw[i].xy;float k=1.-dot(d,d)/(jawR[i]*jawR[i]);if(k>0.)q-=jaw[i].zw*slim*.05*k*k;}}
+ for(int i=0;i<5;i++){vec4 h=topP[i];if(h.z>0.){vec2 d=(q-h.xy)/h.zw;float k=1.-dot(d,d);if(k>0.)q.y-=lower*h.w*.35*k*k;}}
  vec2 t=q/size;
  vec3 o=texture(base,t).rgb,f=texture(fine,t).rgb,md=texture(mid,t).rgb,w=texture(wide,t).rgb;
  vec4 a=texture(m0,t),b=texture(m1,t),c=texture(m2,t),d=texture(m3,t);
@@ -152,6 +154,9 @@ void main(){
  v*=1.-thick*hair*.3;
  float tw=teeth*c.g*step(.35,L)*step(v.r-v.g,.23);
  v+=tw*vec3(.04,.047,max(0.,v.r-v.b)*.7+.055);
+ float fm=min(1.,face+c.r+c.b);
+ v+=bright*fm*(1.-v)*v*.7;
+ v=mix(v,vec3(lum(v)*.38),black*hair*.85);
  // tăng nét và giảm mờ, chặn viền sáng
  vec3 det=(o-f)*sharp*1.6;
  if(deblur>0.){vec3 lo=o,hi=o,sum=vec3(0);float r=max(1.,size.x/1500.);
@@ -185,7 +190,11 @@ function render(st){
     faces.slice(0,5).forEach((f,n)=>{const P=i=>[f[i].x*w,f[i].y*h],fw=Math.abs(P(454)[0]-P(234)[0]),nose=P(1);
       [[33,133],[362,263]].forEach(([a,b],k)=>eye.set([(P(a)[0]+P(b)[0])/2,(P(a)[1]+P(b)[1])/2,Math.abs(P(b)[0]-P(a)[0])],(n*2+k)*3));
       [172,136,397,365].forEach((j,k)=>{const [x,y]=P(j);jaw.set([x,y,nose[0]-x,nose[1]-y],(n*4+k)*4);jr[n*4+k]=fw*.3})});
-    gl.uniform3fv(U("eyesP"),eye);gl.uniform4fv(U("jaw"),jaw);gl.uniform1fv(U("jawR"),jr);
+    const top=new Float32Array(20);
+    faces.slice(0,5).forEach((f,n)=>{const fw=Math.abs(f[454].x-f[234].x)*w,x=Math.min(w-1,Math.max(0,f[10].x*w|0));
+      let y=Math.min(h-1,Math.max(0,f[10].y*h+fw*.1|0));while(y>0&&M.hair[y*w+x]<128)y--;
+      const ry=Math.min(fw*.25,(f[105].y*h-y)*.95);if(y>0&&ry>2)top.set([x,y,fw*.48,ry],n*4)});
+    gl.uniform4fv(U("topP"),top);gl.uniform3fv(U("eyesP"),eye);gl.uniform4fv(U("jaw"),jaw);gl.uniform1fv(U("jawR"),jr);
     gl.uniform2f(U("size"),w,h);gl.uniform3fv(U("skinC"),st.skin.map(v=>v/255));gl.uniform3fv(U("bodyC"),st.body.map(v=>v/255));
   }
   document.querySelectorAll(".fx").forEach(e=>gl.uniform1f(U(["smooth","texture","even"].includes(e.id)?e.id+"_":e.id),e.value/100));
@@ -216,7 +225,19 @@ function strands(x,{w,h,M,hair},s){
 }
 
 const scale=()=>Math.min(1,1600/Math.max(original.width,original.height));
-function show(){const c=render(S);view.width=c.width;view.height=c.height;vx.drawImage(c,0,0)}
+function show(){const c=render(S);view.width=c.width;view.height=c.height;vx.drawImage(c,0,0);if(splitOn)drawSplit()}
+let first,splitOn=false,pos=.5;
+function drawSplit(){
+  const W=view.width,H=view.height,x=W*pos,u=W/(view.getBoundingClientRect().width||W);
+  vx.save();vx.beginPath();vx.rect(0,0,x,H);vx.clip();vx.drawImage(first,0,0,W,H);vx.restore();
+  vx.fillStyle="#fff";vx.fillRect(x-u,0,2*u,H);vx.beginPath();vx.arc(x,H/2,14*u,0,7);vx.fill();
+  vx.fillStyle="#222";vx.textAlign="center";vx.textBaseline="middle";vx.font=`${14*u}px system-ui`;vx.fillText("↔",x,H/2);
+  vx.font=`${13*u}px system-ui`;
+  for(const [t,cx] of [["Trước",34*u],["Sau",W-28*u]]){vx.fillStyle="#000a";vx.fillRect(cx-26*u,6*u,52*u,22*u);vx.fillStyle="#fff";vx.fillText(t,cx,17*u)}
+}
+function drag(e){if(!splitOn||!original||!(e.buttons&1))return;const b=view.getBoundingClientRect();pos=Math.min(1,Math.max(0,(e.clientX-b.left)/b.width));schedule()}
+view.onpointerdown=view.onpointermove=drag;
+$("split").onclick=()=>{splitOn=!splitOn;view.style.touchAction=splitOn?"none":"auto";$("split").textContent=splitOn?"Tắt so sánh":"So sánh trước / sau";schedule()};
 function schedule(rebuild){if(!original)return;if(rebuild)S=build(scale());if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;show()})}
 
 // Quét cả ảnh rồi từng ô chồng nhau, để tìm được mặt nhỏ trong ảnh tập thể
@@ -241,7 +262,7 @@ async function findFaces(c){
   return found.sort((a,b)=>width(b)-width(a));
 }
 async function load(file){
-  original=await createImageBitmap(file,{imageOrientation:"from-image"});spots=[];history=[];job=null;
+  original=await createImageBitmap(file,{imageOrientation:"from-image"});spots=[];history=[];job=null;first=original;
   const s=scale(),c=canvas(Math.round(original.width*s),Math.round(original.height*s));
   c.getContext("2d").drawImage(original,0,0,c.width,c.height);
   $("status").textContent="Đang tìm khuôn mặt…";
@@ -258,7 +279,7 @@ async function load(file){
 const fail=()=>$("status").textContent="Không xử lý được ảnh này. Hãy thử ảnh JPG nhỏ hơn.";
 $("file").onchange=e=>e.target.files[0]&&load(e.target.files[0]).catch(fail);
 document.querySelectorAll(".fx,#lipColor").forEach(e=>e.oninput=()=>schedule());
-view.onclick=e=>{if(!original)return;const b=view.getBoundingClientRect();
+view.onclick=e=>{if(!original||splitOn)return;const b=view.getBoundingClientRect();
   spots.push({x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height,r:$("brush").value/view.width,type:$("tool").value});schedule(true)};
 $("undo").onclick=()=>{spots.pop();schedule(true)};
 $("compare").onpointerdown=()=>original&&vx.drawImage(original,0,0,view.width,view.height);
