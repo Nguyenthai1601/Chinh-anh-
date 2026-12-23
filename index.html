@@ -31,6 +31,9 @@ main{overflow:hidden;position:relative}canvas{transform-origin:center}
 <select id="auto"><option value="subject">Chủ thể (người)</option><option value="bg">Nền</option><option value="skin">Da mặt</option><option value="body">Da cơ thể</option><option value="hair">Tóc</option><option value="clothes">Quần áo</option></select>
 <button data-m="set">Chỉ chọn vùng này</button><button data-m="add">+ mask</button><button data-m="sub">− mask</button>
 <button data-m="all">Chọn lại toàn ảnh</button><button data-m="none">Bỏ chọn toàn ảnh</button></details>
+<label>Tông màu da <select id="skinPick"><option value="">Màu da gốc</option><option value="#e8bcb0">Trắng hồng</option><option value="#f6d2c6">Trắng hồng sáng</option><option value="#f3c1a8">Trắng hồng đào</option><option value="#f2c6cb">Trắng hồng phấn</option><option value="#d9a99a">Trắng hồng đất</option><option value="#f5ddd0">Trắng sứ</option><option value="#efcba4">Vàng sáng</option><option value="#dcb28f">Vàng trung tính</option><option value="#d9a474">Vàng ấm</option><option value="#b98059">Bánh mật</option></select></label>
+<label>Màu son có sẵn <select id="lipPick"><option value="">Không tô son</option><option value="#b3202e">Đỏ cổ điển</option><option value="#a4432f">Đỏ gạch</option><option value="#e0654f">Cam san hô</option><option value="#b85c3e">Cam đất</option><option value="#e07f97">Hồng baby</option><option value="#b5666b">Hồng đất</option><option value="#c93a75">Hồng cánh sen</option><option value="#b97f6d">Nude</option><option value="#722033">Đỏ rượu</option></select></label>
+<label>Màu tóc <select id="hairPick"><option value="">Màu tóc gốc</option><option value="#1c1715">Đen tự nhiên</option><option value="#33231c">Nâu đen</option><option value="#4e3022">Nâu socola</option><option value="#6b4029">Nâu hạt dẻ</option><option value="#8d5a34">Nâu caramel</option><option value="#a07650">Nâu tây sáng</option><option value="#c29b66">Vàng nhẹ</option><option value="#6d2a22">Đỏ nâu</option></select></label>
 <div id="sliders"></div>
 <label>Màu má hồng <input type="color" id="blushColor" value="#e8707e"></label>
 <label>Màu son <input type="color" id="lipColor" value="#b8434e"></label>
@@ -50,6 +53,7 @@ main{overflow:hidden;position:relative}canvas{transform-origin:center}
 import {FaceLandmarker,ImageSegmenter,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 const $=id=>document.getElementById(id),view=$("view"),vx=view.getContext("2d");
 const GROUPS={
+"Độ đậm màu":{skinAmt:"Tông da",hairAmt:"Nhuộm tóc"},
 "Mũi, môi":{noseB:"Thon sống mũi",noseW:"Thon cánh mũi",lipTop:"Căng môi trên",lipBottom:"Căng môi dưới"},
 "Ánh sáng":{glow:"Giảm ↔ Tăng glow"},
 "Cằm":{chinSlim:"Thon gọn cằm",chinLift:"Hạ cằm ↔ Nâng cằm"},
@@ -145,7 +149,7 @@ const FS=`#version 300 es
 precision highp float;in vec2 uv;out vec4 color;
 uniform sampler2D base,fine,mid,wide,m0,m1,m2,m3,over,selT;
 uniform vec2 size;uniform vec3 skinC,bodyC,lipC;uniform vec3 eyesP[10];uniform vec4 jaw[20];uniform float jawR[20];
-uniform vec4 topP[5];uniform vec4 bodyP[12];uniform float bodyA[12];uniform sampler2D m4;uniform vec4 chinP[5],headP[5];uniform vec3 blushC;uniform vec4 lipT[5],lipB[5],nbP[5],nwP[5];uniform float noseB,noseW,lipTop,lipBottom,glow,poreSize,cell,dr;uniform vec2 org;uniform float chinSlim,chinLift,volume,brow,blush,iron,bright,black,lower,smooth_,texture_,even_,tone,burn,shine,forehead,neck,smile,crow,dark,contour,eyes,teeth,big,slim,lip,gloss,silk,thick,sharp,deblur;
+uniform vec4 topP[5];uniform vec4 bodyP[12];uniform float bodyA[12];uniform sampler2D m4;uniform vec4 chinP[5],headP[5];uniform vec3 blushC;uniform vec4 lipT[5],lipB[5],nbP[5],nwP[5];uniform float noseB,noseW,lipTop,lipBottom,glow,poreSize,cell,dr;uniform vec2 org;uniform vec3 skinT,hairT,hairC;uniform float skinAmt,hairAmt,chinSlim,chinLift,volume,brow,blush,iron,bright,black,lower,smooth_,texture_,even_,tone,burn,shine,forehead,neck,smile,crow,dark,contour,eyes,teeth,big,slim,lip,gloss,silk,thick,sharp,deblur;
 float lum(vec3 c){return dot(c,vec3(1./3.));}
 vec3 hash3(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yxz+33.33);return fract((q.xxy+q.yzz)*q.zyx);}
 // lỗ chân lông: hốc tối lệch ngẫu nhiên, mép dưới hơi sáng
@@ -195,6 +199,8 @@ void main(){
  v+=texture_*sk*(1.-c.r)*(1.-c.b)*(1.-hair)*smoothstep(.12,.4,L)*(1.-smoothstep(.85,1.,L))*((o-f)*.7+pores(pp)*.085+(hash3(floor(pp*2.5)).x-.5)*.04);
  float gw=(glow-.5)*2.;
  if(gw>0.)v=1.-(1.-v)*(1.-w*w*gw*.45);else v+=gw*max(0.,L-.55)*.4;
+ v+=skinAmt*sk*(1.-c.r)*(1.-c.b)*(1.-mk.r)*(1.-hair)*(skinT-skinC)*.85;
+ v=mix(v,hairT*clamp(lum(v)/max(lum(hairC),.1),.25,2.2),hairAmt*hair*.9);
  float fm=min(1.,face+c.r+c.b);
  v+=bright*fm*(1.-v)*v*.7;
  v=mix(v,vec3(lum(v)*.38),black*hair*.85);
@@ -256,6 +262,10 @@ function render(st){
   faces.slice(0,5).forEach((f,i)=>{const fw=Math.abs(f[454].x-f[234].x)*w;cp.set([f[152].x*w,f[152].y*h,fw,1],i*4);hp.set([f[168].x*w,f[168].y*h,fw,1],i*4)});
   gl.uniform4fv(U("chinP"),cp);gl.uniform4fv(U("headP"),hp);
   gl.uniform3fv(U("blushC"),[1,3,5].map(i=>parseInt($("blushColor").value.slice(i,i+2),16)/255));
+  const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+  gl.uniform3fv(U("skinT"),$("skinPick").value?rgb($("skinPick").value):st.skin.map(v=>v/255));
+  gl.uniform3fv(U("hairT"),$("hairPick").value?rgb($("hairPick").value):st.hair.map(v=>v/255));
+  gl.uniform3fv(U("hairC"),st.hair.map(v=>v/255));
   gl.uniform3fv(U("lipC"),[1,3,5].map(i=>parseInt($("lipColor").value.slice(i,i+2),16)/255));
   const k=[$("hairline").value,$("lashU").value,$("lashL").value,$("catchL").value].join();
   if(overKey!==k){overKey=k;over=canvas(w,h);const ox=over.getContext("2d"),[hl,lu,ll,cl]=k.split(",").map(v=>v/100);if(hl)strands(ox,st,hl);lashes(ox,st,lu,ll);if(cl)glints(ox,st,cl);
@@ -514,6 +524,9 @@ $("aiFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)import
 document.querySelectorAll(".ai").forEach(b=>b.onclick=()=>runAI(b.dataset.task));
 $("undoAI").onclick=()=>{const last=history.pop();if(last){({original,spots}=last);schedule(true)}};
 
+for(const [pick,slider] of [["skinPick","skinAmt"],["lipPick","lip"],["hairPick","hairAmt"]])$(pick).onchange=()=>{
+  const c=$(pick).value;if(c&&pick==="lipPick")$("lipColor").value=c;
+  $(slider).value=c?(+$(slider).value||60):0;schedule()};
 let step="đồ hoạ WebGL2";
 try{
   initGL();
