@@ -18,7 +18,7 @@ main{overflow:hidden;position:relative}canvas{transform-origin:center}
 </style>
 <main><canvas id="view" width="600" height="400"></canvas><div id="zoombar"><input type="range" id="zoom" min="1" max="8" step="0.1" value="1" aria-label="Phóng to"><button id="fit">Vừa khung</button></div></main>
 <aside>
-<input type="file" id="file" accept="image/*" disabled>
+<input type="file" id="file" accept=".jpg,.jpeg,.png,.webp" disabled>
 <p id="status">Đang tải model…</p>
 <label>Công cụ bấm lên ảnh
 <select id="tool"><option value="spot">Xoá mụn</option><option value="glare">Khử loá kính</option><option value="add">Cọ +mask (thêm vùng)</option><option value="sub">Cọ −mask (bớt vùng)</option><option value="neckS">Đánh dấu cổ</option><option value="shoulderS">Đánh dấu vai</option><option value="armS">Đánh dấu bắp tay</option><option value="waistS">Đánh dấu eo</option></select></label>
@@ -43,22 +43,25 @@ main{overflow:hidden;position:relative}canvas{transform-origin:center}
 <button id="undoAI">Hoàn tác AI</button></details>
 <button id="split">So sánh trước / sau</button>
 <button id="compare">Giữ để xem ảnh gốc</button>
+<label>Định dạng tải về <select id="format"><option value="jpeg">JPEG chất lượng cao nhất</option><option value="png">PNG (không nén mất chi tiết, file lớn)</option></select></label>
 <button id="save">Tải ảnh độ phân giải gốc</button>
 </aside>
 <script type="module">
 import {FaceLandmarker,ImageSegmenter,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 const $=id=>document.getElementById(id),view=$("view"),vx=view.getContext("2d");
 const GROUPS={
+"Mũi, môi":{noseB:"Thon sống mũi",noseW:"Thon cánh mũi",lipTop:"Căng môi trên",lipBottom:"Căng môi dưới"},
+"Ánh sáng":{glow:"Giảm ↔ Tăng glow"},
 "Cằm":{chinSlim:"Thon gọn cằm",chinLift:"Hạ cằm ↔ Nâng cằm"},
 "Trang điểm":{brow:"Đậm lông mày",lashU:"Mi trên",lashL:"Mi dưới",blush:"Má hồng"},
 "Dáng":{neckS:"Thu nhỏ cổ",shoulderS:"Thon vai",armS:"Thon bắp tay",waistS:"Eo thon"},
 "Trang phục":{iron:"Là phẳng quần áo"},
 "Độ nét":{sharp:"Tăng nét",deblur:"Giảm mờ nhoè"},
-"Da":{smooth:"Mịn da",texture:"Kết cấu da",even:"Làm đều da mặt",tone:"Đồng màu mặt và cơ thể",burn:"Phục hồi vùng cháy sáng",shine:"Xoá bóng dầu"},
+"Da":{smooth:"Mịn da",texture:"Lỗ chân lông, hạt da",poreSize:"Cỡ lỗ chân lông",even:"Làm đều da mặt",tone:"Đồng màu mặt và cơ thể",burn:"Phục hồi vùng cháy sáng",shine:"Xoá bóng dầu"},
 "Nếp nhăn, thâm":{forehead:"Nhăn trán",neck:"Nhăn cổ",smile:"Rãnh cười",crow:"Nhăn đuôi mắt",dark:"Thâm mắt"},
 "Khuôn mặt":{bright:"Làm sáng mặt",contour:"Nổi khối",eyes:"Sáng mắt",catchL:"Đốm sáng mắt (catch light)",teeth:"Trắng răng",big:"Mắt to",slim:"Thon mặt",lip:"Tô son",gloss:"Bóng môi"},
 "Tóc":{silk:"Mượt tóc",thick:"Dày tóc",hairline:"Dày chân tóc trán",black:"Làm đen tóc",volume:"Làm phồng tóc",lower:"Hạ đường chân tóc"}};
-for(const g in GROUPS)$("sliders").insertAdjacentHTML("beforeend",`<details open><summary>${g}</summary>${Object.entries(GROUPS[g]).map(([k,n])=>`<label>${n}<input type="range" class="fx" id="${k}" min="0" max="100" value="${k==="chinLift"?50:0}"></label>`).join("")}</details>`);
+for(const g in GROUPS)$("sliders").insertAdjacentHTML("beforeend",`<details open><summary>${g}</summary>${Object.entries(GROUPS[g]).map(([k,n])=>`<label>${n}<input type="range" class="fx" id="${k}" min="0" max="100" value="${k==="chinLift"||k==="glow"?50:k==="poreSize"?40:0}"></label>`).join("")}</details>`);
 
 const OVAL=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
 const EYE=[[33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246],[362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398]];
@@ -126,7 +129,7 @@ function build(scale){
     shade:mask(w,h,f*3,a=>{a.line([127,234,93,132,58,172,136,150],.13);a.line([356,454,323,361,288,397,365,379],.13)}),
     brow:mask(w,h,Math.max(1,fw/120),a=>BROW.forEach(a.poly)),
     blush:mask(w,h,f*3,a=>[50,280].forEach(i=>a.oval(...a.p(i),.11,.075))),
-    eye:mask(w,h,2,a=>EYE.forEach(a.poly)),
+    eye:mask(w,h,Math.max(.6,fw/300),a=>EYE.forEach(a.poly)),
     mouth:mask(w,h,2,a=>a.poly(MOUTH)),
     lip:mask(w,h,Math.max(1,fw/150),a=>{a.poly(LIP);a.x.globalCompositeOperation="destination-out";a.poly(MOUTH);a.x.globalCompositeOperation="source-over"}),
     clothes:part("clothes"),hair:part("hair"),body:part("body"),skin:part("skin")};
@@ -142,8 +145,15 @@ const FS=`#version 300 es
 precision highp float;in vec2 uv;out vec4 color;
 uniform sampler2D base,fine,mid,wide,m0,m1,m2,m3,over,selT;
 uniform vec2 size;uniform vec3 skinC,bodyC,lipC;uniform vec3 eyesP[10];uniform vec4 jaw[20];uniform float jawR[20];
-uniform vec4 topP[5];uniform vec4 bodyP[12];uniform float bodyA[12];uniform sampler2D m4;uniform vec4 chinP[5],headP[5];uniform vec3 blushC;uniform float chinSlim,chinLift,volume,brow,blush,iron,bright,black,lower,smooth_,texture_,even_,tone,burn,shine,forehead,neck,smile,crow,dark,contour,eyes,teeth,big,slim,lip,gloss,silk,thick,sharp,deblur;
+uniform vec4 topP[5];uniform vec4 bodyP[12];uniform float bodyA[12];uniform sampler2D m4;uniform vec4 chinP[5],headP[5];uniform vec3 blushC;uniform vec4 lipT[5],lipB[5],nbP[5],nwP[5];uniform float noseB,noseW,lipTop,lipBottom,glow,poreSize,cell,dr;uniform vec2 org;uniform float chinSlim,chinLift,volume,brow,blush,iron,bright,black,lower,smooth_,texture_,even_,tone,burn,shine,forehead,neck,smile,crow,dark,contour,eyes,teeth,big,slim,lip,gloss,silk,thick,sharp,deblur;
 float lum(vec3 c){return dot(c,vec3(1./3.));}
+vec3 hash3(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yxz+33.33);return fract((q.xxy+q.yzz)*q.zyx);}
+// lỗ chân lông: hốc tối lệch ngẫu nhiên, mép dưới hơi sáng
+float pores(vec2 p){vec2 i=floor(p),f=fract(p);float v=0.;
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 h=hash3(i+vec2(x,y));vec2 d=vec2(x,y)+h.xy-f;float r=.22+.25*h.z;
+  v-=(1.-smoothstep(r*.3,r,length(d)))*(.4+.6*h.z);v+=(1.-smoothstep(r*.3,r,length(d+vec2(.12,.22))))*.45*h.z;}
+ return v;}
+vec2 pinch(vec2 q,vec4 r,float a,vec2 axis){if(r.z<=0.)return q;vec2 d=(q-r.xy)/r.zw;float k=1.-dot(d,d);return k>0.?q+(q-r.xy)*axis*a*k*k:q;}
 void main(){
  vec2 px=uv*size,q=px;
  for(int i=0;i<10;i++){vec3 e=eyesP[i];if(e.z>0.){vec2 d=q-e.xy;float k=1.-dot(d,d)/(e.z*e.z);if(k>0.)q=e.xy+d*(1.-big*.22*k*k);}}
@@ -155,6 +165,8 @@ void main(){
   vec4 h1=headP[i];if(h1.z>0.){vec2 d=q-h1.xy;float r=length(d)/h1.z;
    float k=smoothstep(.45,.8,r)*(1.-smoothstep(.8,1.3,r))*smoothstep(0.,.35,-d.y/h1.z);
    if(k>0.)q-=normalize(d)*volume*h1.z*.09*k;}}
+ for(int i=0;i<5;i++){q=pinch(q,nbP[i],noseB*.35,vec2(1,0));q=pinch(q,nwP[i],noseW*.22,vec2(1,0));
+  q=pinch(q,lipT[i],-lipTop*.3,vec2(0,1));q=pinch(q,lipB[i],-lipBottom*.3,vec2(0,1));}
  vec2 t=q/size;
  vec3 o=texture(base,t).rgb,f=texture(fine,t).rgb,md=texture(mid,t).rgb,w=texture(wide,t).rgb;
  vec4 a=texture(m0,t),b=texture(m1,t),c=texture(m2,t),d=texture(m3,t);
@@ -163,7 +175,7 @@ void main(){
  float wr=max(max(forehead*a.g,neck*a.b),max(smile*a.a,crow*b.r))*sk*(1.-hair);
  vec3 v=o+smooth_*face*edge*(md-f);
  if(ML>L)v+=wr*.95*(md-o);
- v+=even_*face*edge*(w-md)+texture_*sk*(o-f)*1.5+tone*body*(1.-face)*(skinC-bodyC)*.8;
+ v+=even_*face*edge*(w-md)+tone*body*(1.-face)*(skinC-bodyC)*.8;
  v+=dark*b.g*(max(vec3(0),w-md)+.04);
  float n=fract(sin(dot(floor(q),vec2(12.99,78.23)))*43758.5)-.5;
  if(L>.82)v+=burn*face*((skinC*1.1-v)*.6*min(1.,(L-.82)*8.5)+n*.07);
@@ -179,6 +191,10 @@ void main(){
  vec4 mk=texture(m4,t);
  v*=1.-brow*mk.r*(L<ML?.55:.3);
  v=mix(v,blushC+(L-lum(blushC))*.9,blush*mk.g*.4*(1.-hair));
+ vec2 pp=(q+org)/cell;
+ v+=texture_*sk*(1.-c.r)*(1.-c.b)*(1.-hair)*smoothstep(.12,.4,L)*(1.-smoothstep(.85,1.,L))*((o-f)*.7+pores(pp)*.085+(hash3(floor(pp*2.5)).x-.5)*.04);
+ float gw=(glow-.5)*2.;
+ if(gw>0.)v=1.-(1.-v)*(1.-w*w*gw*.45);else v+=gw*max(0.,L-.55)*.4;
  float fm=min(1.,face+c.r+c.b);
  v+=bright*fm*(1.-v)*v*.7;
  v=mix(v,vec3(lum(v)*.38),black*hair*.85);
@@ -187,7 +203,7 @@ void main(){
  v+=iron*d.b*d.b*fold*(1.-smoothstep(.12,.26,abs(fold)));
  // tăng nét và giảm mờ, chặn viền sáng
  vec3 det=(o-f)*sharp*1.6;
- if(deblur>0.){vec3 lo=o,hi=o,sum=vec3(0);float r=max(1.,size.x/1500.);
+ if(deblur>0.){vec3 lo=o,hi=o,sum=vec3(0);float r=dr;
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 s=texture(base,t+vec2(x,y)*r/size).rgb;lo=min(lo,s);hi=max(hi,s);sum+=s;}
   det+=clamp(o+(o-sum/9.)*deblur*3.,lo,hi)-o;}
  v+=det*(1.-.6*sk*(1.-c.r));
@@ -222,13 +238,20 @@ function render(st){
     faces.slice(0,5).forEach((f,n)=>{const fw=Math.abs(f[454].x-f[234].x)*w,x=Math.min(w-1,Math.max(0,f[10].x*w|0));
       let y=Math.min(h-1,Math.max(0,f[10].y*h+fw*.1|0));while(y>0&&M.hair[y*w+x]<128)y--;
       const ry=Math.min(fw*.25,(f[105].y*h-y)*.95);if(y>0&&ry>2)top.set([x,y,fw*.48,ry],n*4)});
-    gl.uniform4fv(U("topP"),top);gl.uniform3fv(U("eyesP"),eye);gl.uniform4fv(U("jaw"),jaw);gl.uniform1fv(U("jawR"),jr);
+    st.topUsed=st.top||top;gl.uniform4fv(U("topP"),st.topUsed);gl.uniform3fv(U("eyesP"),eye);gl.uniform4fv(U("jaw"),jaw);gl.uniform1fv(U("jawR"),jr);
     gl.uniform2f(U("size"),w,h);gl.uniform3fv(U("skinC"),st.skin.map(v=>v/255));gl.uniform3fv(U("bodyC"),st.body.map(v=>v/255));
   }
   document.querySelectorAll(".fx").forEach(e=>gl.uniform1f(U(["smooth","texture","even"].includes(e.id)?e.id+"_":e.id),e.value/100));
   const bp=new Float32Array(48),ba=new Float32Array(12);
   shapes.slice(-12).forEach((r,i)=>{const [a,b]=SIZE[r.part],R=r.R*w;bp.set([r.x*w,r.y*h,R*a,R*b],i*4);ba[i]=$(r.part).value/100});
   gl.uniform4fv(U("bodyP"),bp);gl.uniform1fv(U("bodyA"),ba);
+  const A=[0,1,2,3].map(()=>new Float32Array(20));
+  faces.slice(0,5).forEach((f,i)=>{const P=n=>[f[n].x*w,f[n].y*h],D=(a,b)=>Math.hypot(P(a)[0]-P(b)[0],P(a)[1]-P(b)[1]),mid=(a,b)=>[(P(a)[0]+P(b)[0])/2,(P(a)[1]+P(b)[1])/2],fw=D(234,454);
+    A[0].set([...mid(0,13),D(61,291)*.55,D(0,13)*1.7],i*4);A[1].set([...mid(14,17),D(61,291)*.55,D(14,17)*1.7],i*4);
+    A[2].set([...P(195),fw*.11,D(168,4)*.7],i*4);A[3].set([...mid(129,358),D(129,358)*.85,fw*.12],i*4)});
+  ["lipT","lipB","nbP","nwP"].forEach((n,i)=>gl.uniform4fv(U(n),A[i]));
+  const W=st.fullW||w;gl.uniform2f(U("org"),...(st.org||[0,0]));gl.uniform1f(U("dr"),Math.max(1,W/1500));
+  gl.uniform1f(U("cell"),Math.max(1.6,st.fw*(.005+$("poreSize").value/100*.02)));
   const cp=new Float32Array(20),hp=new Float32Array(20);
   faces.slice(0,5).forEach((f,i)=>{const fw=Math.abs(f[454].x-f[234].x)*w;cp.set([f[152].x*w,f[152].y*h,fw,1],i*4);hp.set([f[168].x*w,f[168].y*h,fw,1],i*4)});
   gl.uniform4fv(U("chinP"),cp);gl.uniform4fv(U("headP"),hp);
@@ -263,13 +286,15 @@ function glints(x,{w,h},s){
     if(f.length<478)continue;
     const P=i=>[f[i].x*w,f[i].y*h];
     for(const [c,edge,top,bottom] of [[468,469,159,145],[473,474,386,374]]){
-      const [cx,cy]=P(c),[ex,ey]=P(edge),r=Math.hypot(ex-cx,ey-cy);
+      const [cx,cy]=P(c),r=[0,1,2,3].reduce((t,n)=>t+Math.hypot(P(edge+n)[0]-cx,P(edge+n)[1]-cy),0)/4;
       if(Math.hypot(P(top)[0]-P(bottom)[0],P(top)[1]-P(bottom)[1])<r)continue; // mắt nhắm
+      x.save();x.beginPath();EYE[c===468?0:1].forEach(n=>x.lineTo(...P(n)));x.clip();
       for(const [dx,dy,k,a] of [[-.35,-.35,.3,.95],[.3,.35,.16,.6]]){
         const X=cx+dx*r,Y=cy+dy*r,R=Math.max(1,k*r),g=x.createRadialGradient(X,Y,0,X,Y,R);
         g.addColorStop(0,`rgba(255,255,255,${a*s})`);g.addColorStop(.6,`rgba(255,255,255,${a*s*.8})`);g.addColorStop(1,"rgba(255,255,255,0)");
         x.fillStyle=g;x.beginPath();x.arc(X,Y,R,0,7);x.fill();
       }
+      x.restore();
     }
   }
 }
@@ -293,6 +318,30 @@ function strands(x,{w,h,M,hair},s){
   x.globalAlpha=1;
 }
 
+// Xuất ảnh đúng kích thước gốc: dựng từng ô nhỏ để không vượt giới hạn GPU của điện thoại
+function exportFull(){
+  const keep={original,faces,seg,sel,shapes,spots},W=original.width,H=original.height;
+  const src=canvas(W,H),sx=src.getContext("2d");sx.drawImage(original,0,0);keep.spots.forEach(p=>heal(src,p));
+  const out=canvas(W,H),ox=out.getContext("2d");
+  const fw=S.fw*W/S.w,pad=Math.round(Math.min(1100,Math.max(192,fw*.4))),T=1536;
+  try{
+    for(let y=0;y<H;y+=T)for(let x=0;x<W;x+=T){
+      const x0=Math.max(0,x-pad),y0=Math.max(0,y-pad),cw=Math.min(W,x+T+pad)-x0,ch=Math.min(H,y+T+pad)-y0;
+      const crop=(img,div)=>{const c=canvas(Math.ceil(cw/div),Math.ceil(ch/div));c.getContext("2d").drawImage(img,-x0/div,-y0/div,W/div,H/div);return c};
+      original=canvas(cw,ch);original.getContext("2d").drawImage(src,-x0,-y0);
+      faces=keep.faces.map(f=>f.map(p=>({x:(p.x*W-x0)/cw,y:(p.y*H-y0)/ch})));
+      seg={};for(const k in keep.seg)seg[k]=crop(keep.seg[k],2);
+      sel=crop(keep.sel,2);spots=[];
+      shapes=keep.shapes.map(r=>({part:r.part,x:(r.x*W-x0)/cw,y:(r.y*H-y0)/ch,R:r.R*W/cw}));
+      const st=build(1),top=S.topUsed.slice();
+      for(let i=0;i<20;i+=4)if(top[i+2]){const k=W/S.w;top[i]=top[i]*k-x0;top[i+1]=top[i+1]*k-y0;top[i+2]*=k;top[i+3]*=k}
+      Object.assign(st,{fw,fullW:W,org:[x0,y0],top,skin:S.skin,body:S.body,hair:S.hair});
+      const r=render(st),tw=Math.min(T,W-x),th=Math.min(T,H-y);
+      ox.drawImage(r,x-x0,y-y0,tw,th,x,y,tw,th);
+    }
+  }finally{({original,faces,seg,sel,shapes,spots}=keep);overKey=null;loaded=null}
+  return out;
+}
 const scale=()=>Math.min(1,1600/Math.max(original.width,original.height));
 function show(){const c=render(S);view.width=c.width;view.height=c.height;vx.drawImage(c,0,0);if($("showMask").checked)tint();if(splitOn)drawSplit()}
 const SIZE={neckS:[1,.8],shoulderS:[1.8,.8],armS:[.7,1.3],waistS:[1.3,1]};
@@ -376,10 +425,20 @@ async function findFaces(c){
     }
     await new Promise(requestAnimationFrame);
   }
+  // lượt 2: cắt sát từng mặt và phóng to để điểm mốc mắt chính xác hơn
+  for(let i=0;i<found.length;i++){
+    const f=found[i],xs=f.map(p=>p.x*W),ys=f.map(p=>p.y*H),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+    const size=Math.max(x1-x0,y1-y0)*1.6,x=(x0+x1-size)/2,y=(y0+y1-size)/2,t=canvas(640,640);
+    t.getContext("2d").drawImage(c,-x*640/size,-y*640/size,W*640/size,H*640/size);
+    const lm=finder.detect(t).faceLandmarks.sort((a,b)=>Math.hypot(a[1].x-.5,a[1].y-.5)-Math.hypot(b[1].x-.5,b[1].y-.5))[0];
+    if(lm&&Math.hypot(lm[1].x-.5,lm[1].y-.5)<.25)found[i]=lm.map(p=>({x:(x+p.x*size)/W,y:(y+p.y*size)/H}));
+  }
   return found.sort((a,b)=>width(b)-width(a));
 }
+let fileName="anh",fileInfo="";
 async function load(file){
-  original=await createImageBitmap(file,{imageOrientation:"from-image"});spots=[];shapes=[];tx=ty=0;place(1);history=[];job=null;first=original;
+  fileName=file.name.replace(/\.[^.]+$/,"");
+  original=await createImageBitmap(file,{imageOrientation:"from-image"});fileInfo=`${file.name}: ${original.width}×${original.height} px, ${(file.size/1048576).toFixed(2)} MB`;spots=[];shapes=[];tx=ty=0;place(1);history=[];job=null;first=original;
   const s=scale(),c=canvas(Math.round(original.width*s),Math.round(original.height*s));
   c.getContext("2d").drawImage(original,0,0,c.width,c.height);
   $("status").textContent="Đang tìm khuôn mặt…";
@@ -391,7 +450,7 @@ async function load(file){
     a.forEach((v,i)=>im.data[i*4+3]=v*255);t.getContext("2d").putImageData(im,0,0);seg[k]=t;
   }
   r.close();
-  $("status").textContent=faces.length?`${faces.length} khuôn mặt, ${original.width}×${original.height} px`:"Không thấy khuôn mặt. Hãy thử ảnh rõ mặt hơn.";
+  $("status").textContent=faces.length?`${faces.length} khuôn mặt. ${fileInfo}`:"Không thấy khuôn mặt. Hãy thử ảnh rõ mặt hơn.";
   schedule(true);
 }
 const fail=()=>$("status").textContent="Không xử lý được ảnh này. Hãy thử ảnh JPG nhỏ hơn.";
@@ -405,7 +464,16 @@ $("undo").onclick=()=>{spots.pop();schedule(true)};
 $("compare").onpointerdown=()=>original&&vx.drawImage(original,0,0,view.width,view.height);
 $("compare").onpointerup=$("compare").onpointerleave=$("compare").onpointercancel=()=>schedule();
 $("save").onclick=()=>{if(!original)return;$("status").textContent="Đang xuất ảnh, vui lòng chờ…";
-  setTimeout(()=>{try{render(build(1)).toBlob(b=>{if(!b)return fail();const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="chan-dung.jpg";a.click();$("status").textContent="Đã xuất ảnh"},"image/jpeg",.95)}catch{fail()}},50)};
+  setTimeout(async()=>{try{
+    const out=exportFull(),png=$("format").value==="png";
+    const blob=await new Promise(r=>out.toBlob(r,png?"image/png":"image/jpeg",1));
+    if(!blob)throw Error("trình duyệt không đủ bộ nhớ");
+    // kiểm tra lại file đã mã hoá trước khi tải
+    const check=await createImageBitmap(blob),{width:w,height:h}=check;check.close();
+    if(w!==original.width||h!==original.height)throw Error(`kích thước ${w}×${h} không khớp ảnh gốc`);
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`${fileName}-da-chinh.${png?"png":"jpg"}`;a.click();
+    $("status").textContent=`Đã xuất ${w}×${h} px (khớp ảnh đã mở), ${(blob.size/1048576).toFixed(2)} MB. Ảnh gốc: ${fileInfo}`;
+  }catch(e){$("status").textContent=`Chưa xuất được: ${e.message}`}},50)};
 
 const KEEP=" Keep the person's identity, face shape, expression, pose, framing and lighting exactly unchanged. Return only the edited photo.";
 const TASKS={spot:"Remove acne and temporary blemishes, keeping natural skin pores, moles and freckles.",
